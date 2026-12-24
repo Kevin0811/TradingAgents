@@ -301,3 +301,38 @@ def test_ratings_that_disagree_with_no_line_of_the_decisions_own_need_review(tex
     """When the text never states its own rating in the decision's shape and the
     ratings it names disagree, nobody can tell which is the call (#1170)."""
     assert extract_rating(text) is None
+
+
+# --- a decision that opens with the rating word alone ------------------------
+
+@pytest.mark.unit
+@pytest.mark.parametrize("opening, expected", [
+    ("Hold", "Hold"),
+    ("**Hold**", "Hold"),
+    ("  **Underweight**  ", "Underweight"),
+    ("__Overweight__", "Overweight"),
+    ("**Buy.**", "Buy"),
+    ("BUY", "Buy"),
+    ("## Final Decision\n\n**Sell**", "Sell"),
+])
+def test_a_first_line_of_only_the_rating_word_is_the_call(opening, expected):
+    """A model that drops the "Rating:" label still opens with its call."""
+    text = f"{opening}\n\n**Executive Summary**: Act on it.\n\n**Investment Thesis**: Consensus rating: Buy."
+    assert extract_rating(text) == expected
+    assert parse_rating(text) == expected
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("text", [
+    "Hold on, the evidence is thin.\n\nMore data is needed.",
+    "Sell-side views differ.\n\nNo call yet.",
+    "Buy, Overweight, Hold, Underweight, Sell\n\nPick one.",
+    "Buy / Sell\n\nThe committee was split.",
+    "Buy\nOverweight\nHold\nUnderweight\nSell\n\nNo call yet.",       # the scale, one tier a line
+    "- Buy\n- Overweight\n- Hold\n- Underweight\n- Sell\n\nNo call yet.",
+    "Not Sell\n\nThe dip is a chance to add.",
+    "The committee was split.\n\n**Buy**\n\nThe bull's case.",   # not the first line
+    "**Buy**\n\nThe bull's case.\n\n**Rating**: Sell",            # the decision's own line disagrees
+])
+def test_a_first_line_that_is_not_only_one_rating_word_is_not_the_call(text):
+    assert extract_rating(text) is None
