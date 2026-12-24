@@ -49,6 +49,14 @@ _RATING_LINE_RE = re.compile(
     re.IGNORECASE,
 )
 
+# A line that is only a rating word ("Hold", "**Sell**", "Buy."), how a model
+# that drops the label opens its decision. Not a list item: a list opening with
+# "- Buy" is the scale.
+_BARE_RATING_RE = re.compile(
+    r"\s*[*_]*\s*(?P<value>" + "|".join(RATINGS_5_TIER) + r")[\s*_.!]*",
+    re.IGNORECASE,
+)
+
 # A line presenting the scale rather than a decision ("Rating Scale: Buy, ...").
 _RATING_SCALE_RE = re.compile(r"rating\s*(scale|options|legend)", re.IGNORECASE)
 
@@ -58,7 +66,8 @@ def extract_rating(text: str) -> str | None:
     Reads an explicit "Rating: X" label (tolerant of markdown bold) in the
     NFKC-normalized text, so fullwidth punctuation like ``Rating：Overweight``
     matches as ASCII does: the decision's opening rating line, else its own
-    rating lines or, failing those, every label, when they agree.
+    rating lines or, failing those, every label, when they agree. A first line
+    that is only a rating word counts as one of the decision's own rating lines.
     """
     if not text:
         return None
@@ -79,15 +88,21 @@ def extract_rating(text: str) -> str | None:
     if opening and not opening.group("item"):
         return opening.group("value").capitalize()
 
+    # A first line that is nothing but a rating word is the call with its label
+    # dropped. Weaker than a labelled one, it has to agree with the decision's
+    # other rating lines, and with any other line of that kind: the scale listed
+    # one tier per line is not a call.
     own = [opening.group("value").capitalize()] if opening else []
+    if not opening and _BARE_RATING_RE.fullmatch(first):
+        own = [m.group("value").capitalize() for m in map(_BARE_RATING_RE.fullmatch, lines) if m]
     labels = []
     for line in lines:
         m = _RATING_LINE_RE.match(line)
         if m and not m.group("item") and m.group("value").lower() in _RATING_SET:
             own.append(m.group("value").capitalize())
         labels += [v.capitalize() for v in _RATING_LABEL_RE.findall(line) if v.lower() in _RATING_SET]
-    # Without a label there is no call to read: a rating word in the prose may be
-    # one the text argues against ("not a Sell"), and reading it reports a
+    # Past the first line only a label marks a call: a rating word in the prose
+    # may be one the text argues against ("not a Sell"), and reading it reports a
     # direction nobody decided.
     found = own or labels
     return found[0] if found and len(set(found)) == 1 else None
