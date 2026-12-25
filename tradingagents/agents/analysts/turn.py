@@ -1,13 +1,26 @@
 """One turn of a tool-using analyst, and its last turn once its tool rounds are spent."""
 
 import json
+import logging
 
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+
+logger = logging.getLogger(__name__)
 
 WRAP_UP = (
     "You have used every tool round this report allows. Write your final report "
     "now from the tool results above, and say which data you could not retrieve."
 )
+# Follows a blank reply. A model at a fixed temperature may repeat itself when
+# sent the same prompt, so the retry says what was wrong.
+ASK_AGAIN = (
+    "Your last reply was empty. Call the tools whose data you still need or, if "
+    "you have it, write your final report now."
+)
+ASK_AGAIN_WITHOUT_TOOLS = (
+    "Your last reply was empty. Write your final report now from the tool results above."
+)
+BLANK_RETRIES = 2
 
 
 def take_turn(prompt, llm, tools, messages):
@@ -16,15 +29,36 @@ def take_turn(prompt, llm, tools, messages):
     Told to wrap up, it answers without tools: a model offered tools may call one
     whatever it is told. Its earlier calls and their results reach it as text,
     since a provider may refuse a history holding tool calls when none are bound.
+
+    A reply with neither text nor a tool call is no report: a reasoning model can
+    stop inside its thinking. It is asked again, up to ``BLANK_RETRIES`` times.
     """
     if messages and isinstance(messages[-1], HumanMessage) and messages[-1].content == WRAP_UP:
         # The prompt lists the tools it offers; a model told of tools it cannot
         # call may still try, and some providers then answer with nothing.
         prompt = prompt.partial(tool_names="none; your tool rounds are spent")
-        result = (prompt | llm).invoke(_as_text(messages))
+        result = _ask(prompt | llm, _as_text(messages), ASK_AGAIN_WITHOUT_TOOLS, lambda r: not _blank(r))
         return result, result.content
-    result = (prompt | llm.bind_tools(tools)).invoke(messages)
+    result = _ask(prompt | llm.bind_tools(tools), messages, ASK_AGAIN, lambda r: r.tool_calls or not _blank(r))
     return result, "" if result.tool_calls else result.content
+
+
+def _ask(chain, messages, ask_again, answered):
+    """The chain's first reply that ``answered``, or its last blank one."""
+    result = chain.invoke(messages)
+    for attempt in range(1, BLANK_RETRIES + 1):
+        if answered(result):
+            return result
+        logger.warning("An analyst's reply was empty; asking again (%d of %d)", attempt, BLANK_RETRIES)
+        result = chain.invoke([*messages, HumanMessage(ask_again)])
+    if not answered(result):
+        logger.warning("An analyst's reply was empty %d times; it files no report", BLANK_RETRIES + 1)
+    return result
+
+
+def _blank(result) -> bool:
+    content = result.content
+    return not (content.strip() if isinstance(content, str) else content)
 
 
 def _as_text(messages):
