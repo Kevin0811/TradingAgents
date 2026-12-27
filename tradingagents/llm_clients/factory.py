@@ -89,6 +89,8 @@ def _coerce_max_tokens(value):
 
 # Providers that take OpenAI's ``openai_reasoning_effort``.
 REASONING_EFFORT_PROVIDERS = ("openai", "chatgpt")
+# What ``ollama_reasoning_effort`` may be; "none" turns a model's thinking off.
+OLLAMA_REASONING_EFFORTS = ("none", "low", "medium", "high")
 
 
 def build_llm_kwargs(config: dict) -> dict[str, Any]:
@@ -110,6 +112,14 @@ def build_llm_kwargs(config: dict) -> dict[str, Any]:
         effort = config.get("anthropic_effort")
         if effort:
             kwargs["effort"] = effort
+
+    elif provider == "ollama":
+        reasoning_effort = config.get("ollama_reasoning_effort")
+        if reasoning_effort:
+            if reasoning_effort not in OLLAMA_REASONING_EFFORTS:
+                raise ValueError(f"ollama_reasoning_effort must be one of {', '.join(OLLAMA_REASONING_EFFORTS)}, "
+                                 f"got {reasoning_effort!r}")
+            kwargs["reasoning_effort"] = reasoning_effort
 
     # Sampling temperature is cross-provider: forward it whenever set.
     # float() here so a value coming from a TRADINGAGENTS_TEMPERATURE env

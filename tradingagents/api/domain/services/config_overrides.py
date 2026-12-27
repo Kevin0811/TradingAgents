@@ -21,6 +21,7 @@ _PASSTHROUGH_FIELDS = (
     "deep_think_provider",
     "quick_think_provider",
     "anthropic_effort",
+    "ollama_reasoning_effort",
     "max_tokens",
     "llm_max_retries",
 )

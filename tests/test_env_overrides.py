@@ -75,10 +75,12 @@ def test_reasoning_thinking_overrides(monkeypatch):
         TRADINGAGENTS_OPENAI_REASONING_EFFORT="high",
         TRADINGAGENTS_GOOGLE_THINKING_LEVEL="minimal",
         TRADINGAGENTS_ANTHROPIC_EFFORT="low",
+        TRADINGAGENTS_OLLAMA_REASONING_EFFORT="none",
     )
     assert config["openai_reasoning_effort"] == "high"
     assert config["google_thinking_level"] == "minimal"
     assert config["anthropic_effort"] == "low"
+    assert config["ollama_reasoning_effort"] == "none"
 
 
 def test_reasoning_effort_defaults_to_none(monkeypatch):
@@ -87,6 +89,7 @@ def test_reasoning_effort_defaults_to_none(monkeypatch):
     assert config["openai_reasoning_effort"] is None
     assert config["google_thinking_level"] is None
     assert config["anthropic_effort"] is None
+    assert config["ollama_reasoning_effort"] is None
 
 
 def test_empty_env_value_is_passthrough(monkeypatch):
