@@ -8,7 +8,7 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 from langchain_core.tools import tool
 
-from tradingagents.agents.analysts.turn import BLANK_RETRIES, WRAP_UP, take_turn
+from tradingagents.agents.analysts.turn import BLANK_RETRIES, REPORT_CHARS, WRAP_UP, take_turn
 from tradingagents.graph.analyst_execution import build_analyst_execution_plan
 from tradingagents.graph.setup import _analyst_graph
 
@@ -96,3 +96,27 @@ def test_the_analyst_graph_files_the_report_that_follows_a_blank_reply():
         return {"messages": [result], "market_report": report}
 
     assert _analyst_graph(Spec, agent, 3).invoke({"messages": ASKED}) == {"market_report": "The report"}
+
+
+REPORT = "AAPL news. " * REPORT_CHARS
+UNKNOWN = {"name": "tool_calls", "args": {}, "id": "2"}
+
+
+def test_a_report_beside_a_call_to_no_such_tool_is_kept():
+    result, report = take_turn(PROMPT, model(AIMessage(REPORT, tool_calls=[UNKNOWN])), (prices,), WITH_DATA)
+    assert report == REPORT
+    assert not result.tool_calls, "the graph would run the call instead of ending"
+
+
+@pytest.mark.parametrize("said,calls,history", [
+    pytest.param(REPORT, [CALL], WITH_DATA, id="a real tool"),
+    pytest.param(REPORT, [CALL, UNKNOWN], WITH_DATA, id="a real tool among them"),
+    pytest.param("Let me look that up.", [UNKNOWN], WITH_DATA, id="no report"),
+    pytest.param(REPORT, [UNKNOWN], ASKED, id="no data yet"),
+    pytest.param(REPORT, [UNKNOWN], [*WITH_DATA[:-1], ToolMessage("no", tool_call_id="1", status="error")],
+                 id="only failed calls"),
+])
+def test_other_tool_calls_still_run(said, calls, history):
+    result, report = take_turn(PROMPT, model(AIMessage(said, tool_calls=calls)), (prices,), history)
+    assert result.tool_calls == [{**c, "type": "tool_call"} for c in calls]
+    assert report == ""

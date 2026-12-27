@@ -45,6 +45,7 @@ def get_current_config(config: ApiConfig = Depends(get_config)) -> ConfigRespons
         deep_think_provider=c.get("deep_think_provider"),
         quick_think_provider=c.get("quick_think_provider"),
         anthropic_effort=c.get("anthropic_effort"),
+        ollama_reasoning_effort=c.get("ollama_reasoning_effort"),
         backend_url=c.get("backend_url"),
         temperature=c.get("temperature"),
         llm_max_retries=c.get("llm_max_retries"),

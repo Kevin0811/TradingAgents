@@ -152,8 +152,7 @@ def test_ollama_offers_custom_model_id():
 @pytest.mark.unit
 def test_structured_output_suppresses_object_tool_choice(monkeypatch):
     """Ollama rejects the object-form tool_choice like other local servers
-    (#1062), and a local model ID has no capability entry saying otherwise, so
-    it takes the same client as the generic local endpoint."""
+    (#1062). It is asked for a JSON schema instead, so none is sent."""
     from langchain_openai import ChatOpenAI
     from pydantic import BaseModel
 
@@ -171,4 +170,4 @@ def test_structured_output_suppresses_object_tool_choice(monkeypatch):
 
     create_llm_client(provider="ollama", model="qwen3:30b").get_llm().with_structured_output(Schema)
 
-    assert captured["tool_choice"] is None
+    assert captured == {"method": "json_schema"}

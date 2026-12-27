@@ -21,6 +21,9 @@ ASK_AGAIN_WITHOUT_TOOLS = (
     "Your last reply was empty. Write your final report now from the tool results above."
 )
 BLANK_RETRIES = 2
+# Text this long beside a call to a tool that does not exist is the report; less
+# is the model saying what it is about to look up.
+REPORT_CHARS = 1000
 
 
 def take_turn(prompt, llm, tools, messages):
@@ -32,6 +35,10 @@ def take_turn(prompt, llm, tools, messages):
 
     A reply with neither text nor a tool call is no report: a reasoning model can
     stop inside its thinking. It is asked again, up to ``BLANK_RETRIES`` times.
+
+    A report written beside calls to tools that do not exist, once there is data
+    to report on, is kept and the calls are dropped: they would only fail, and
+    the turn after them need not repeat the report.
     """
     if messages and isinstance(messages[-1], HumanMessage) and messages[-1].content == WRAP_UP:
         # The prompt lists the tools it offers; a model told of tools it cannot
@@ -40,6 +47,10 @@ def take_turn(prompt, llm, tools, messages):
         result = _ask(prompt | llm, _as_text(messages), ASK_AGAIN_WITHOUT_TOOLS, lambda r: not _blank(r))
         return result, result.content
     result = _ask(prompt | llm.bind_tools(tools), messages, ASK_AGAIN, lambda r: r.tool_calls or not _blank(r))
+    if _reports_beside_unknown_tools(result, tools, messages):
+        logger.warning("An analyst called tools that do not exist (%s) beside its report; keeping the report",
+                       ", ".join(call["name"] for call in result.tool_calls))
+        result = result.model_copy(update={"tool_calls": []})
     return result, "" if result.tool_calls else result.content
 
 
@@ -54,6 +65,17 @@ def _ask(chain, messages, ask_again, answered):
     if not answered(result):
         logger.warning("An analyst's reply was empty %d times; it files no report", BLANK_RETRIES + 1)
     return result
+
+
+def _reports_beside_unknown_tools(result, tools, messages) -> bool:
+    offered = {tool.name for tool in tools}
+    return (
+        bool(result.tool_calls)
+        and not any(call["name"] in offered for call in result.tool_calls)
+        and any(isinstance(m, ToolMessage) and m.status != "error" for m in messages)
+        and isinstance(result.content, str)
+        and len(result.content.strip()) >= REPORT_CHARS
+    )
 
 
 def _blank(result) -> bool:

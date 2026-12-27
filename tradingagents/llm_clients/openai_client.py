@@ -1,3 +1,4 @@
+import json
 import logging
 import os
 import re
@@ -70,6 +71,35 @@ class LocalCompatibleChatOpenAI(NormalizedChatOpenAI):
         if resolved == "function_calling":
             kwargs.setdefault("tool_choice", None)
         return super().with_structured_output(schema, method=method, **kwargs)
+
+
+class OllamaChatOpenAI(LocalCompatibleChatOpenAI):
+    """Ollama, whose structured output is a JSON schema it holds the model to.
+
+    Ollama ignores ``tool_choice``, so a schema bound as a tool is only offered,
+    and a small model often answers in plain text instead of calling it. A
+    ``response_format`` schema constrains what the model can write. Ollama does
+    not show that schema to the model, so the prompt carries it as well: the
+    field descriptions are part of the instructions.
+    """
+
+    def with_structured_output(self, schema, *, method=None, **kwargs):
+        if method is None and get_capabilities(self.model_name).preferred_structured_method != "none":
+            method = "json_schema"
+        return super().with_structured_output(schema, method=method, **kwargs)
+
+    def _get_request_payload(self, input_, *, stop=None, **kwargs):
+        payload = super()._get_request_payload(input_, stop=stop, **kwargs)
+        # langchain passes the Pydantic class on; the openai SDK turns it into
+        # the request's JSON schema.
+        schema = payload.get("response_format")
+        if isinstance(schema, type):
+            payload["messages"] = [*payload["messages"], {
+                "role": "user",
+                "content": "Answer with one JSON object that follows this schema, and nothing else:\n"
+                           + json.dumps(schema.model_json_schema(), ensure_ascii=False),
+            }]
+        return payload
 
 
 def _input_to_messages(input_: Any) -> list:
@@ -277,7 +307,7 @@ OPENAI_COMPATIBLE_PROVIDERS: dict[str, ProviderSpec] = {
     "nvidia":     ProviderSpec(base_url="https://integrate.api.nvidia.com/v1"),
     "ollama":     ProviderSpec(base_url="http://localhost:11434/v1", base_url_env="OLLAMA_BASE_URL",
                                key_optional=True, placeholder_key="ollama",
-                               chat_class=LocalCompatibleChatOpenAI),
+                               chat_class=OllamaChatOpenAI),
     # The person's ChatGPT plan, through their own sign-in.
     "chatgpt":    ProviderSpec(base_url="https://api.openai.com/v1", chat_class=ChatGPTPlanChatOpenAI,
                                use_responses_api=True, credential=_chatgpt_credential,
@@ -399,7 +429,9 @@ class OpenAIClient(BaseLLMClient):
         for key in _PASSTHROUGH_KWARGS:
             if key not in self.kwargs:
                 continue
-            if key == "reasoning_effort" and not _supports_reasoning_effort(self.model):
+            # The model-name gate is for OpenAI's models; Ollama's are named freely.
+            if (key == "reasoning_effort" and self.provider != "ollama"
+                    and not _supports_reasoning_effort(self.model)):
                 continue
             llm_kwargs[key] = self.kwargs[key]
 

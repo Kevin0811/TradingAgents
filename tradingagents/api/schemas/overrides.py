@@ -88,6 +88,14 @@ class RunOverridesMixin(BaseModel):
             "effort thinks longer and costs more tokens."
         ),
     )
+    ollama_reasoning_effort: Literal["none", "low", "medium", "high"] | None = Field(
+        default=None,
+        description=(
+            "Reasoning effort for models run by Ollama; 'none' turns their thinking "
+            "off. Ignored for other providers. Ollama refuses the other values for "
+            "a model that cannot think. Default: the model's own behavior."
+        ),
+    )
     max_tokens: int | None = Field(
         default=None,
         gt=0,
